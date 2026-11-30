@@ -1,0 +1,165 @@
+// nnfs 数据模型
+//
+// 两张表体系：
+//  1) better-auth 的会话表（User / Session / Account / Verification）——字段与类型
+//     必须和 better-auth 期望的一致，Adapter 会在启动时拿生成的 client 做 diff 校验，
+//     名字（含大小写）不要随手改。参考 @better-auth/core 的 getExpectedSchema。
+//  2) 自建的 RBAC 表（Role / Permission / RolePermission / UserRole）——数据库是权限的
+//     唯一事实来源，better-auth 的 access control 与后端守卫都从这里读。
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+
+  // 生成 ESM + .ts 源码：模块解析用 nodenext，import 必须带 .js 后缀。
+  moduleFormat          = "esm"
+  generatedFileExtension = "ts"
+  importFileExtension    = "js"
+}
+
+datasource db {
+  // Prisma 7 起连接串不再写在 schema 里，见 server/prisma.config.ts。
+  provider = "postgresql"
+}
+
+// ── better-auth ──────────────────────────────────────────────────────────────
+
+model User {
+  id            String    @id
+  name          String
+  email         String    @unique
+  emailVerified Boolean   @default(false)
+  image         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // better-auth admin 插件字段。role 是逗号分隔的多角色字符串（如 "admin,user"），
+  // 与 UserRole 表保持同步，但**权限判定以 UserRole 为准**。
+  role       String?
+  banned     Boolean?  @default(false)
+  banReason  String?
+  banExpires DateTime?
+
+  sessions Session[]
+  accounts Account[]
+  roles    UserRole[]
+
+  @@map("user")
+}
+
+model Session {
+  id             String   @id
+  expiresAt      DateTime
+  token          String   @unique
+  ipAddress      String?
+  userAgent      String?
+  userId         String
+  // admin 插件：被谁模拟登录。
+  impersonatedBy String?
+  createdAt      DateTime @default(now())
+  // 注意：这里不能用 @updatedAt —— better-auth 自己写入 updatedAt，
+  // 加 @updatedAt 会让它的 schema 校验判定字段默认值不一致。
+  updatedAt      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  // 邮箱密码注册的密码哈希只存在 credential provider 的这条记录里。
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+}
+
+// ── RBAC ─────────────────────────────────────────────────────────────────────
+
+model Role {
+  id          String   @id @default(cuid())
+  /// 机器可读的角色标识，seed 预置 super_admin / admin / user，后台可加自定义角色。
+  name        String   @unique
+  displayName String
+  description String?
+  /// 系统预置角色不允许删除。
+  isSystem    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  permissions RolePermission[]
+  users       UserRole[]
+
+  @@map("role")
+}
+
+model Permission {
+  id          String   @id @default(cuid())
+  /// `resource:action`，与 packages/shared 里的权限点目录一一对应。
+  code        String   @unique
+  resource    String
+  action      String
+  /// 后台角色配置页的分组标题。
+  group       String
+  description String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  roles RolePermission[]
+
+  @@unique([resource, action])
+  @@map("permission")
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  createdAt    DateTime @default(now())
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@index([permissionId])
+  @@map("role_permission")
+}
+
+model UserRole {
+  userId    String
+  roleId    String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@index([roleId])
+  @@map("user_role")
+}

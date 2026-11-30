@@ -140,8 +140,10 @@
   "logs": {
     "filesTitle": "日志文件",
     "filesEmpty": "暂无日志文件",
-    "type.application": "应用",
-    "type.error": "错误",
+    "type": {
+      "application": "应用",
+      "error": "错误"
+    },
     "compressed": "已压缩",
     "part": "第 {part} 片",
     "levelPlaceholder": "日志级别",

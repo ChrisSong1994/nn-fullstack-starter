@@ -140,8 +140,10 @@
   "logs": {
     "filesTitle": "Log files",
     "filesEmpty": "No log files yet",
-    "type.application": "Application",
-    "type.error": "Error",
+    "type": {
+      "application": "Application",
+      "error": "Error"
+    },
     "compressed": "compressed",
     "part": "part {part}",
     "levelPlaceholder": "Level",
